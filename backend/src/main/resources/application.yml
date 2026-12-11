@@ -1,0 +1,52 @@
+spring:
+  application:
+    name: agent-board
+  datasource:
+    url: jdbc:h2:file:./data/board;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  h2:
+    console:
+      enabled: true
+
+server:
+  port: 8080
+
+board:
+  lease:
+    duration: 300s
+    heartbeat-timeout: 60s
+    sweep-interval-ms: 5000
+  cli:
+    protocols:
+      catdesk:
+        executable: catdesk
+        send-args: ["send", "--dir", "{workingDirectory}", "{message}"]
+        status-args: ["query", "status", "-c", "{conversationId}"]
+        result-args: ["query", "result", "-c", "{conversationId}"]
+        messages-args: ["query", "messages", "-c", "{conversationId}"]
+        session-pattern: "(?m)^Session:\\s*(\\S+)"
+        conversation-pattern: "(?m)^Conversation:\\s*(\\S+)"
+        usage: |
+          catdesk send --dir "<workingDirectory>" "<message>"  → 输出 Session / Conversation，取 Conversation 作为 conversationId；工作目录取 agent 的 workingDirectory
+          catdesk query status -c "<conversationId>"  → status=idle 表示空闲，含 messageCount/duration
+          catdesk query result -c "<conversationId>"  → 结果 JSON；null 表示尚未产出
+          catdesk query messages -c "<conversationId>"  → 完整消息数组（role=assistant 的 content 为回复）
+  channel:
+    wecom:
+      enabled: false
+      token: ""
+    feishu:
+      enabled: false
+      token: ""
+    wechat:
+      enabled: false
+      token: ""
