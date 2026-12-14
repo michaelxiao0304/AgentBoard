@@ -11,4 +11,6 @@ public interface AgentRepository extends JpaRepository<Agent, String> {
     List<Agent> findByStatus(AgentStatus status);
 
     Optional<Agent> findByCliCommand(String cliCommand);
+
+    Optional<Agent> findFirstByCliCommand(String cliCommand);
 }

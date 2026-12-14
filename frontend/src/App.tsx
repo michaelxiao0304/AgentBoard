@@ -10,6 +10,13 @@ import { AgentPanel } from '@/components/AgentPanel'
 import { ChannelPanel } from '@/components/ChannelPanel'
 import { TaskDetail } from '@/components/TaskDetail'
 import { CreateTaskDialog } from '@/components/CreateTaskDialog'
+import { ThemeSwitcher } from '@/components/ThemeSwitcher'
+import {
+  THEME_STORAGE_KEY,
+  applyThemeToDocument,
+  normalizeThemeMode,
+  type ThemeMode,
+} from '@/lib/theme'
 
 type View = 'board' | 'agents' | 'channels'
 
@@ -24,6 +31,24 @@ export default function App() {
   const [selected, setSelected] = useState<Task | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
+    if (typeof window === 'undefined') return 'system'
+    return normalizeThemeMode(window.localStorage.getItem(THEME_STORAGE_KEY))
+  })
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const sync = () => applyThemeToDocument(themeMode, media.matches, document)
+    sync()
+    if (themeMode !== 'system') return
+    media.addEventListener('change', sync)
+    return () => media.removeEventListener('change', sync)
+  }, [themeMode])
+
+  const changeTheme = (mode: ThemeMode) => {
+    setThemeMode(mode)
+    window.localStorage.setItem(THEME_STORAGE_KEY, mode)
+  }
 
   const load = useCallback(async () => {
     try {
@@ -97,6 +122,7 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
+            <ThemeSwitcher mode={themeMode} onChange={changeTheme} />
             <span className="flex items-center gap-1.5 rounded-full bg-white/60 px-3 py-1.5 text-xs dark:bg-white/10">
               <span className={`size-2 rounded-full ${health === 'up' ? 'bg-emerald-500' : 'bg-rose-500'}`} />
               <HugeiconsIcon icon={Wifi01Icon} className="size-3.5" />
@@ -133,6 +159,7 @@ export default function App() {
                 return result
               }}
               onAdopt={async (command) => { await run(() => api.adoptAgent(command), '智能体已添加到看板') }}
+              onClone={async (id) => { await run(() => api.cloneAgent(id), '已复制，能力说明已清空，需单独上岗') }}
               onOnline={async (id) => { await run(() => api.agentOnline(id), '已上岗') }}
               onOffline={async (id) => { await run(() => api.agentOffline(id), '已下岗') }}
               onHeartbeat={async (id) => { await run(() => api.agentHeartbeat(id), '心跳已更新') }}

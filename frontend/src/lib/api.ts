@@ -114,6 +114,11 @@ export const api = {
     systemPrompt: string
     workingDirectory: string
   }) => request<Agent>('/agents/register', { method: 'POST', body: JSON.stringify(body) }),
+  cloneAgent: (id: string, name?: string) =>
+    request<Agent>(`/agents/${id}/clone`, {
+      method: 'POST',
+      body: name ? JSON.stringify({ name }) : undefined,
+    }),
   agentOnline: (id: string) => request<void>(`/agents/${id}/online`, { method: 'POST' }),
   agentOffline: (id: string) => request<void>(`/agents/${id}/offline`, { method: 'POST' }),
   agentHeartbeat: (id: string) => request<void>(`/agents/${id}/heartbeat`, { method: 'POST' }),

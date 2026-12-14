@@ -79,7 +79,7 @@ public class AgentService {
     public Agent adopt(String command, String name, String cliType, String description,
                        String capabilities, String systemPrompt, String cliPath,
                        String workingDirectory) {
-        Agent existing = agentRepository.findByCliCommand(command).orElse(null);
+        Agent existing = agentRepository.findFirstByCliCommand(command).orElse(null);
         if (existing != null) {
             return existing;
         }
@@ -92,7 +92,7 @@ public class AgentService {
         if (cliPath == null || cliPath.isBlank()) {
             return;
         }
-        Agent agent = agentRepository.findByCliCommand(command).orElse(null);
+        Agent agent = agentRepository.findFirstByCliCommand(command).orElse(null);
         if (agent == null || cliPath.equals(agent.getCliPath())) {
             return;
         }
@@ -105,12 +105,27 @@ public class AgentService {
         if (workingDirectory == null || workingDirectory.isBlank()) {
             return;
         }
-        Agent agent = agentRepository.findByCliCommand(command).orElse(null);
+        Agent agent = agentRepository.findFirstByCliCommand(command).orElse(null);
         if (agent == null || workingDirectory.equals(agent.getWorkingDirectory())) {
             return;
         }
         agent.setWorkingDirectory(workingDirectory);
         agentRepository.save(agent);
+    }
+
+
+    @Transactional
+    public Agent clone(String agentId, String name) {
+        Agent source = find(agentId);
+        String copyName = name != null && !name.isBlank() ? name : source.getName() + " 副本";
+        Instant now = clock.instant();
+        Agent copy = new Agent(idGenerator.next(), copyName, source.getCliType(),
+                null, null, source.getMessageContract(),
+                null, source.getCliCommand(), source.getCliPath(),
+                source.getWorkingDirectory(), AgentStatus.DISCOVERED, now);
+        agentRepository.save(copy);
+        auditService.record(null, copy.getId(), "AGENT_CLONED", source.getId(), copyName);
+        return copy;
     }
 
     @Transactional
@@ -164,6 +179,10 @@ public class AgentService {
         agent.update(name, cliType, description, capabilities, messageContract, systemPrompt);
         agentRepository.save(agent);
         auditService.record(null, agentId, "AGENT_UPDATED", agentId, null);
+    }
+
+    public java.util.Optional<Agent> findFirstByCliCommand(String command) {
+        return agentRepository.findFirstByCliCommand(command);
     }
 
     public Agent find(String agentId) {

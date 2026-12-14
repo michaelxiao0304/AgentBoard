@@ -129,6 +129,39 @@ class BoardApiTest {
     }
 
     @Test
+    void cloneAgentEndpoint() throws Exception {
+        String body = mvc.perform(post("/api/agents/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Base\",\"cliType\":\"CATDESK\",\"description\":\"d\","
+                                + "\"capabilities\":\"[]\",\"messageContract\":\"{}\",\"systemPrompt\":\"p\","
+                                + "\"cliCommand\":\"catdesk\",\"workingDirectory\":\"/tmp\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String id = body.replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+
+        mvc.perform(post("/api/agents/" + id + "/clone"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Base 副本"))
+                .andExpect(jsonPath("$.status").value("DISCOVERED"))
+                .andExpect(jsonPath("$.description").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.capabilities").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.systemPrompt").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.messageContract").value("{}"))
+                .andExpect(jsonPath("$.cliCommand").value("catdesk"))
+                .andExpect(jsonPath("$.workingDirectory").value("/tmp"));
+
+        mvc.perform(post("/api/agents/" + id + "/clone")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Worker-2\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Worker-2"));
+
+        mvc.perform(get("/api/agents"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3));
+    }
+
+    @Test
     void discoverAndAdoptAndProtocolsEndpoints() throws Exception {
         mvc.perform(get("/api/agents/discover"))
                 .andExpect(status().isOk())

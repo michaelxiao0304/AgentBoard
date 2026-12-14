@@ -76,6 +76,7 @@ public class BoardController {
                                        String capabilities, String messageContract,
                                        String systemPrompt, String cliCommand, String workingDirectory) {}
     public record AdoptAgentRequest(String command) {}
+    public record CloneAgentRequest(String name) {}
     public record CliSendRequest(String message) {}
     public record UpdateAgentRequest(String name, String cliType, String description,
                                      String capabilities, String messageContract, String systemPrompt,
@@ -183,6 +184,11 @@ public class BoardController {
     public void updateAgent(@PathVariable String id, @RequestBody UpdateAgentRequest req) {
         agentService.update(id, req.name(), req.cliType(), req.description(),
                 req.capabilities(), req.messageContract(), req.systemPrompt(), req.workingDirectory());
+    }
+
+    @PostMapping("/agents/{id}/clone")
+    public Agent cloneAgent(@PathVariable String id, @RequestBody(required = false) CloneAgentRequest req) {
+        return agentService.clone(id, req == null ? null : req.name());
     }
 
     @PostMapping("/agents/{id}/online")
