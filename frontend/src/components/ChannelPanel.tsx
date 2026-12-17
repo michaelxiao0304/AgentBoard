@@ -14,6 +14,8 @@ import {
 import type { Agent, ChannelMessage, Subscription } from '@/types'
 import { formatTime } from '@/lib/display'
 import { SelectField } from '@/components/SelectField'
+import { useSingleFlight } from '@/lib/useSingleFlight'
+import { SubmitDialogClose } from '@/components/SubmitDialogClose'
 
 const CHANNELS = ['wecom', 'feishu', 'wechat']
 
@@ -43,6 +45,7 @@ export function ChannelPanel({
   const [agentId, setAgentId] = useState('')
   const [taskTypes, setTaskTypes] = useState('')
   const [inboundChannel, setInboundChannel] = useState('wecom')
+  const singleFlight = useSingleFlight()
   const [sender, setSender] = useState('')
   const [content, setContent] = useState('')
   const [signature, setSignature] = useState('')
@@ -58,7 +61,7 @@ export function ChannelPanel({
             企微 / 飞书 / 个微 适配器 · 订阅广播后上岗，外部消息转任务
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-5">
           <GlassDialog>
             <GlassDialogTrigger
               icon={<HugeiconsIcon icon={Mail01Icon} />}
@@ -74,16 +77,17 @@ export function ChannelPanel({
               <form
                 method="dialog"
                 className="flex flex-col gap-3"
-                onSubmit={async (event) => {
-                  event.preventDefault()
-                  await onInbound(inboundChannel, {
-                    externalId: `sim-${Date.now()}`,
-                    sender,
-                    content,
-                    signature,
+                onSubmit={async () => {
+                  await singleFlight(async () => {
+                    await onInbound(inboundChannel, {
+                      externalId: `sim-${Date.now()}`,
+                      sender,
+                      content,
+                      signature,
+                    })
+                    setSender('')
+                    setContent('')
                   })
-                  setSender('')
-                  setContent('')
                 }}
               >
                 <SelectField
@@ -120,7 +124,7 @@ export function ChannelPanel({
                 />
                 <GlassDialogFooter>
                   <GlassDialogClose type="button">取消</GlassDialogClose>
-                  <GlassDialogClose type="submit" variant="solid" disabled={busy}>发送</GlassDialogClose>
+                  <SubmitDialogClose variant="solid" disabled={busy}>发送</SubmitDialogClose>
                 </GlassDialogFooter>
               </form>
             </GlassDialogContent>
@@ -143,14 +147,15 @@ export function ChannelPanel({
               <form
                 method="dialog"
                 className="flex flex-col gap-3"
-                onSubmit={async (event) => {
-                  event.preventDefault()
-                  await onSubscribe({
-                    channelType,
-                    agentId,
-                    taskTypes: taskTypes.split(',').map((s) => s.trim()).filter(Boolean),
+                onSubmit={async () => {
+                  await singleFlight(async () => {
+                    await onSubscribe({
+                      channelType,
+                      agentId,
+                      taskTypes: taskTypes.split(',').map((s) => s.trim()).filter(Boolean),
+                    })
+                    setTaskTypes('')
                   })
-                  setTaskTypes('')
                 }}
               >
                 <SelectField
@@ -178,7 +183,7 @@ export function ChannelPanel({
                 />
                 <GlassDialogFooter>
                   <GlassDialogClose type="button">取消</GlassDialogClose>
-                  <GlassDialogClose type="submit" variant="solid" disabled={busy || !agentId}>订阅</GlassDialogClose>
+                  <SubmitDialogClose variant="solid" disabled={busy || !agentId}>订阅</SubmitDialogClose>
                 </GlassDialogFooter>
               </form>
             </GlassDialogContent>
@@ -232,6 +237,7 @@ export function ChannelPanel({
             {channels.map((msg) => (
               <div
                 key={msg.id}
+                data-message-id={msg.id}
                 className="rounded-xl border border-black/5 bg-white/60 p-3 dark:border-white/10 dark:bg-white/[0.05]"
               >
                 <div className="flex items-center gap-2 text-[11px] text-neutral-500 dark:text-neutral-400">

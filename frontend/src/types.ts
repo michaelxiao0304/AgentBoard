@@ -9,22 +9,28 @@ export type TaskStatus =
 
 export type AgentStatus = 'DISCOVERED' | 'ONLINE' | 'BUSY' | 'OFFLINE'
 
-export interface Task {
+export interface TaskSummary {
   id: string
   title: string
   taskType: string
-  payload: string | null
-  resultSchema: string | null
   parentTaskId: string | null
   status: TaskStatus
   ownerAgentId: string | null
+  question: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface Task extends TaskSummary {
+  payload: string | null
+  resultSchema: string | null
+  followUp: string | null
   claimToken: string | null
   leaseExpiresAt: string | null
   heartbeatAt: string | null
-  question: string | null
+  sessionId: string | null
+  conversationId: string | null
   answer: string | null
-  createdAt: string
-  updatedAt: string
   version: number
 }
 
@@ -35,6 +41,7 @@ export interface Agent {
   description: string | null
   capabilities: string | null
   messageContract: string | null
+  typeContracts: string | null
   systemPrompt: string | null
   cliCommand: string | null
   cliPath: string | null
@@ -73,6 +80,12 @@ export interface CliMessage {
   role: string | null
   content: string | null
   finished: boolean
+  reasoning: string | null
+  toolName: string | null
+  toolStatus: string | null
+  toolResult: string | null
+  customType: string | null
+  customData: string | null
 }
 
 export interface DiscoveredAgent {
@@ -120,6 +133,12 @@ export interface Subscription {
 export interface Lineage {
   ancestors: string[]
   descendants: string[]
+  nodes: TaskSummary[]
+}
+
+export interface ContractInfo {
+  source: 'TASK' | 'AGENT_TYPE' | 'AGENT' | 'NONE'
+  schema: string | null
 }
 
 export interface ChannelMessage {

@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { DashboardSquare01Icon, BotIcon, ConnectIcon, RefreshIcon, Wifi01Icon } from '@hugeicons/core-free-icons'
 import { GlassButton, GlassTabs } from '@/components/liquid-glass'
 import { toast, GlassToaster } from '@/components/liquid-glass/glass-toast'
 import { api } from '@/lib/api'
-import type { Agent, ChannelMessage, CliProtocol, Subscription, Task } from '@/types'
+import type { Agent, ChannelMessage, CliProtocol, Subscription, Task, TaskSummary } from '@/types'
 import { TaskBoard } from '@/components/TaskBoard'
 import { AgentPanel } from '@/components/AgentPanel'
 import { ChannelPanel } from '@/components/ChannelPanel'
@@ -20,17 +20,34 @@ import {
 
 type View = 'board' | 'agents' | 'channels'
 
+function Panel({ active, children }: { active: boolean; children: ReactNode }) {
+  return (
+    <div
+      className={active ? 'contents' : 'pointer-events-none invisible absolute inset-0 p-5'}
+      aria-hidden={!active}
+      inert={!active}
+    >
+      {children}
+    </div>
+  )
+}
+
 export default function App() {
   const [view, setView] = useState<View>('board')
-  const [tasks, setTasks] = useState<Task[]>([])
+  const [tasks, setTasks] = useState<TaskSummary[]>([])
   const [agents, setAgents] = useState<Agent[]>([])
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
   const [cliProtocols, setCliProtocols] = useState<Record<string, CliProtocol>>({})
+  const [capabilityTags, setCapabilityTags] = useState<string[]>([])
   const [channels, setChannels] = useState<ChannelMessage[]>([])
   const [health, setHealth] = useState<'up' | 'down'>('down')
   const [selected, setSelected] = useState<Task | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshedAt, setRefreshedAt] = useState<number | null>(null)
+  const selectedRef = useRef<Task | null>(null)
+  selectedRef.current = selected
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
     if (typeof window === 'undefined') return 'system'
     return normalizeThemeMode(window.localStorage.getItem(THEME_STORAGE_KEY))
@@ -50,26 +67,47 @@ export default function App() {
     window.localStorage.setItem(THEME_STORAGE_KEY, mode)
   }
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<boolean> => {
     try {
-      const [t, a, s, h, p] = await Promise.all([
+      const [t, a, s, h, p, tags] = await Promise.all([
         api.listTasks(),
         api.listAgents(),
         api.listSubscriptions(),
         api.health(),
         api.cliProtocols(),
+        api.capabilityTags(),
       ])
       setTasks(t)
       setAgents(a)
       setSubscriptions(s)
       setCliProtocols(p)
+      setCapabilityTags(tags)
       setHealth(h.status === 'UP' ? 'up' : 'down')
+      setRefreshedAt(Date.now())
+      return true
     } catch (error) {
       toast.error('加载失败', {
         description: error instanceof Error ? error.message : String(error),
       })
+      return false
     }
   }, [])
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true)
+    try {
+      const ok = await load()
+      if (!ok) return
+      const opened = selectedRef.current
+      if (opened) {
+        const full = await api.getTask(opened.id).catch(() => null)
+        if (full) setSelected(full)
+      }
+      toast.success('已刷新', { description: '任务与智能体状态已更新' })
+    } finally {
+      setRefreshing(false)
+    }
+  }, [load])
 
   useEffect(() => {
     void load()
@@ -130,26 +168,42 @@ export default function App() {
             </span>
             <GlassButton
               size="sm"
-              icon={<HugeiconsIcon icon={RefreshIcon} />}
+              icon={<HugeiconsIcon icon={RefreshIcon} className={refreshing ? 'animate-spin' : undefined} />}
               className="!px-2"
-              onClick={() => void load()}
+              onClick={() => void refresh()}
+              disabled={refreshing}
               aria-label="刷新"
             />
           </div>
         </header>
 
-        <main className="min-h-0 flex-1 p-5">
-          {view === 'board' && (
+        <main className="relative min-h-0 flex-1 p-5">
+          <Panel active={view === 'board'}>
             <TaskBoard
               tasks={tasks}
               onNew={() => setCreateOpen(true)}
-              onSelect={(task) => setSelected(task)}
+              refreshedAt={refreshedAt}
+              onBatchDelete={async (ids) => {
+                const removed = await run(() => api.deleteTasks(ids), `已删除 ${ids.length} 个任务`)
+                return removed !== undefined
+              }}
+              onSelect={async (task) => {
+                const full = await api.getTask(task.id).catch(() => null)
+                setSelected(full ?? (task as Task))
+              }}
             />
-          )}
-          {view === 'agents' && (
+          </Panel>
+          <Panel active={view === 'agents'}>
             <AgentPanel
               agents={agents}
               cliProtocols={cliProtocols}
+              capabilityTags={capabilityTags}
+              onAddCapabilityTag={async (name) => {
+                const stored = await run(() => api.addCapabilityTag(name))
+                if (!stored) throw new Error('新增能力标签失败')
+                setCapabilityTags((prev) => [...new Set([...prev, stored])].sort())
+                return stored
+              }}
               busy={busy}
               onRegister={async (body) => { await run(() => api.registerAgent(body), '智能体已注册') }}
               onUpdate={async (id, body) => { await run(() => api.updateAgent(id, body), '智能体已更新') }}
@@ -164,8 +218,8 @@ export default function App() {
               onOffline={async (id) => { await run(() => api.agentOffline(id), '已下岗') }}
               onHeartbeat={async (id) => { await run(() => api.agentHeartbeat(id), '心跳已更新') }}
             />
-          )}
-          {view === 'channels' && (
+          </Panel>
+          <Panel active={view === 'channels'}>
             <ChannelPanel
               channels={channels}
               subscriptions={subscriptions}
@@ -185,13 +239,20 @@ export default function App() {
                 }, '消息已入站')
               }}
             />
-          )}
+          </Panel>
         </main>
       </div>
 
       <CreateTaskDialog
         open={createOpen}
         busy={busy}
+        capabilityTags={capabilityTags}
+        onAddCapabilityTag={async (name) => {
+          const stored = await run(() => api.addCapabilityTag(name))
+          if (!stored) throw new Error('新增任务类型失败')
+          setCapabilityTags((prev) => [...new Set([...prev, stored])].sort())
+          return stored
+        }}
         onClose={() => setCreateOpen(false)}
         onCreate={async (body) => { await run(() => api.createTask(body), '任务已创建并广播') }}
       />
@@ -220,6 +281,36 @@ export default function App() {
             } else {
               await run(() => api.heartbeat(selected.id, agentId, token), '租约已续期')
             }
+          }}
+          onClaim={async (agentId) => {
+            const result = await run(() => api.claim(selected.id, agentId), '任务已认领')
+            if (!result) return undefined
+            const full = await api.getTask(selected.id).catch(() => null)
+            if (full) setSelected(full)
+            return result.token
+          }}
+          onDelete={async () => {
+            const ok = await run(() => api.deleteTask(selected.id), '任务已删除')
+            if (ok) setSelected(null)
+          }}
+          onSelectTask={async (taskId) => {
+            const full = await api.getTask(taskId).catch(() => null)
+            if (full) setSelected(full)
+            else toast.error('打开任务失败', { description: `任务不存在或已删除：${taskId}` })
+          }}
+          onBindSession={async (conversationId) => {
+            await run(
+              () =>
+                api.bindSession(selected.id, {
+                  agentId: selected.ownerAgentId ?? '',
+                  token: selected.claimToken ?? '',
+                  sessionId: null,
+                  conversationId,
+                }),
+              '会话已绑定',
+            )
+            const full = await api.getTask(selected.id).catch(() => null)
+            if (full) setSelected(full)
           }}
         />
       )}

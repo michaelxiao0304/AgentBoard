@@ -32,26 +32,27 @@ import {
 } from '@/components/liquid-glass/glass-dialog'
 import type { Agent, CliProtocol, DiscoveredAgent } from '@/types'
 import { agentStatusMeta, formatTime } from '@/lib/display'
-import { SelectField } from '@/components/SelectField'
+import { SubmitDialogClose } from '@/components/SubmitDialogClose'
 
-const CLI_TYPES = ['CLAUDE_CODE', 'CODEX', 'ANTIGRAVITY', 'ZCODE', 'GEMINI', 'CURSOR', 'CATDESK', 'OTHER']
+import { AgentFields, type AgentForm } from '@/components/AgentFields'
+import { useSingleFlight } from '@/lib/useSingleFlight'
 
-interface AgentForm {
-  name: string
-  cliType: string
-  description: string
-  capabilities: string
-  messageContract: string
-  systemPrompt: string
-  workingDirectory: string
+function typeContractSummary(raw: string | null): string {
+  if (!raw || !raw.trim()) return '未配置'
+  try {
+    const keys = Object.keys(JSON.parse(raw) as Record<string, unknown>)
+    return keys.length === 0 ? '未配置' : keys.join('、')
+  } catch {
+    return '格式异常'
+  }
 }
 
-const EMPTY_FORM: AgentForm = {
-  name: '',
+const EMPTY_FORM: AgentForm = {  name: '',
   cliType: 'CLAUDE_CODE',
   description: '',
   capabilities: '',
   messageContract: '',
+  typeContracts: '',
   systemPrompt: '',
   workingDirectory: '',
 }
@@ -59,6 +60,8 @@ const EMPTY_FORM: AgentForm = {
 export function AgentPanel({
   agents,
   cliProtocols,
+  capabilityTags,
+  onAddCapabilityTag,
   onRegister,
   onUpdate,
   onDiscover,
@@ -71,6 +74,8 @@ export function AgentPanel({
 }: {
   agents: Agent[]
   cliProtocols: Record<string, CliProtocol>
+  capabilityTags: string[]
+  onAddCapabilityTag: (name: string) => Promise<string>
   onRegister: (body: AgentForm) => Promise<void>
   onUpdate: (id: string, body: AgentForm) => Promise<void>
   onDiscover: () => Promise<DiscoveredAgent[]>
@@ -82,6 +87,7 @@ export function AgentPanel({
   busy: boolean
 }) {
   const [form, setForm] = useState<AgentForm>(EMPTY_FORM)
+  const singleFlight = useSingleFlight()
   const [editing, setEditing] = useState<Agent | null>(null)
   const [configAgent, setConfigAgent] = useState<Agent | null>(null)
   const [discovered, setDiscovered] = useState<DiscoveredAgent[]>([])
@@ -102,6 +108,7 @@ export function AgentPanel({
       description: agent.description ?? '',
       capabilities: agent.capabilities ?? '',
       messageContract: agent.messageContract ?? '',
+      typeContracts: agent.typeContracts ?? '',
       systemPrompt: agent.systemPrompt ?? '',
       workingDirectory: agent.workingDirectory ?? '',
     })
@@ -125,23 +132,25 @@ export function AgentPanel({
           </p>
         </div>
         <div className="flex gap-2">
-          <GlassButton
-            icon={<HugeiconsIcon icon={Search01Icon} />}
-            iconPosition="start"
+          <button
+            type="button"
+            className="inline-flex h-10 items-center gap-2 rounded-full border border-slate-300/80 bg-white/75 px-4 text-sm font-semibold text-neutral-700 shadow-sm backdrop-blur-md transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/20 dark:bg-white/10 dark:text-neutral-200 dark:hover:bg-white/15"
             onClick={() => void scan()}
             disabled={busy}
           >
+            <HugeiconsIcon icon={Search01Icon} className="size-4" />
             扫描本机
-          </GlassButton>
+          </button>
           <GlassDialog>
-            <GlassDialogTrigger
-              material="tinted"
-              className="bg-blue-600 text-white"
-              icon={<HugeiconsIcon icon={Add01Icon} />}
-              iconPosition="start"
-              onClick={openCreate}
-            >
-              手动注册
+            <GlassDialogTrigger asChild>
+              <button
+                type="button"
+                className="inline-flex h-10 items-center gap-2 rounded-full bg-blue-600 px-4 text-sm font-semibold text-white shadow-lg shadow-blue-600/20 transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
+                onClick={openCreate}
+              >
+                <HugeiconsIcon icon={Add01Icon} className="size-4" />
+                手动注册
+              </button>
             </GlassDialogTrigger>
             <GlassDialogContent>
               <GlassDialogTitle>手动注册智能体</GlassDialogTitle>
@@ -151,70 +160,22 @@ export function AgentPanel({
               <form
                 method="dialog"
                 className="flex flex-col gap-3"
-                onSubmit={async (event) => {
-                  event.preventDefault()
-                  await onRegister(form)
+                onSubmit={async () => {
+                  await singleFlight(() => onRegister(form))
                 }}
               >
-                <input
-                  aria-label="智能体名称"
-                  placeholder="名称，如 Research PA"
-                  value={form.name}
-                  onChange={(e) => set('name', e.target.value)}
-                  required
-                  autoComplete="off"
-                  className="h-11 rounded-xl bg-current/8 px-4 text-sm outline-none placeholder:opacity-50 focus-visible:outline-2 focus-visible:outline-[#3291FF]"
-                />
-                <SelectField
-                  aria-label="CLI 类型"
-                  value={form.cliType}
-                  onChange={(e) => set('cliType', e.target.value)}
-                >
-                  {CLI_TYPES.map((t) => (
-                    <option key={t} value={t}>{t}</option>
-                  ))}
-                </SelectField>
-                <input
-                  aria-label="能力描述"
-                  placeholder="能力描述"
-                  value={form.description}
-                  onChange={(e) => set('description', e.target.value)}
-                  className="h-11 rounded-xl bg-current/8 px-4 text-sm outline-none placeholder:opacity-50"
-                />
-                <input
-                  aria-label="能力标签"
-                  placeholder='能力标签，如 ["RESEARCH","WRITING"]'
-                  value={form.capabilities}
-                  onChange={(e) => set('capabilities', e.target.value)}
-                  className="h-11 rounded-xl bg-current/8 px-4 text-sm outline-none placeholder:opacity-50"
-                />
-                <input
-                  aria-label="消息契约"
-                  placeholder='消息契约 JSON，如 {"format":"json"}'
-                  value={form.messageContract}
-                  onChange={(e) => set('messageContract', e.target.value)}
-                  className="h-11 rounded-xl bg-current/8 px-4 text-sm outline-none placeholder:opacity-50"
-                />
-                <input
-                  aria-label="默认工作目录"
-                  placeholder="默认工作目录，如 /Users/xiaobin/.catpaw/desk_default_workspace"
-                  value={form.workingDirectory}
-                  onChange={(e) => set('workingDirectory', e.target.value)}
-                  className="h-11 rounded-xl bg-current/8 px-4 font-mono text-xs outline-none placeholder:opacity-50"
-                />
-                <textarea
-                  aria-label="System Prompt"
-                  placeholder="System Prompt：定义该 agent 的角色与输出约束"
-                  value={form.systemPrompt}
-                  onChange={(e) => set('systemPrompt', e.target.value)}
-                  rows={3}
-                  className="rounded-xl bg-current/8 px-4 py-3 text-sm outline-none placeholder:opacity-50"
+                <AgentFields
+                  form={form}
+                  onChange={set}
+                  capabilityTags={capabilityTags}
+                  onAddCapabilityTag={onAddCapabilityTag}
+                  busy={busy}
                 />
                 <GlassDialogFooter>
                   <GlassDialogClose type="button">取消</GlassDialogClose>
-                  <GlassDialogClose type="submit" variant="solid" disabled={busy}>
+                  <SubmitDialogClose variant="solid" disabled={busy}>
                     注册
-                  </GlassDialogClose>
+                  </SubmitDialogClose>
                 </GlassDialogFooter>
               </form>
             </GlassDialogContent>
@@ -293,6 +254,7 @@ export function AgentPanel({
           return (
             <article
               key={agent.id}
+              data-agent-id={agent.id}
               className="flex flex-col rounded-2xl border border-slate-400/80 bg-white/90 p-4 shadow-[0_2px_12px_-2px_rgba(15,23,42,0.15)] ring-1 ring-slate-900/5 transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-400/80 hover:shadow-[0_10px_28px_-8px_rgba(15,23,42,0.28)] dark:border-white/25 dark:bg-slate-900/70 dark:shadow-black/40 dark:ring-white/10 dark:hover:border-blue-400/60"
             >
               <div className="flex items-start gap-2">
@@ -305,11 +267,14 @@ export function AgentPanel({
                   </p>
                 </div>
                 <GlassDropdownMenu>
-                  <GlassDropdownMenuTrigger
-                    className="!inline-flex !size-7 !px-0 !rounded-full [&_svg]:!size-4"
-                    aria-label={`${agent.name} 操作菜单`}
-                  >
-                    <HugeiconsIcon icon={MoreVerticalIcon} />
+                  <GlassDropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      className="grid size-7 shrink-0 place-items-center rounded-full text-neutral-500 transition-colors hover:bg-black/10 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-white/15 dark:hover:text-white"
+                      aria-label={`${agent.name} 操作菜单`}
+                    >
+                      <HugeiconsIcon icon={MoreVerticalIcon} className="size-4" />
+                    </button>
                   </GlassDropdownMenuTrigger>
                   <GlassDropdownMenuContent align="end">
                     <GlassDropdownMenuItem
@@ -371,8 +336,26 @@ export function AgentPanel({
                   <dd className="max-w-[70%] truncate text-right">{agent.capabilities || '—'}</dd>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <dt className="text-neutral-400">消息契约</dt>
-                  <dd className="max-w-[70%] truncate text-right">{agent.messageContract || '—'}</dd>
+                  <dt className="text-neutral-400" title="Agent 级默认输出契约：任务未配置结果契约、也没有匹配的任务类型契约时回退使用">
+                    默认契约
+                  </dt>
+                  <dd
+                    className="max-w-[70%] cursor-help truncate text-right"
+                    title={agent.messageContract || '未配置默认契约：任务也未配置结果契约时不校验字段'}
+                  >
+                    {agent.messageContract || '未配置'}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-neutral-400" title="按任务类型匹配的输出契约，优先于默认契约">
+                    类型契约
+                  </dt>
+                  <dd
+                    className="max-w-[70%] cursor-help truncate text-right"
+                    title={agent.typeContracts || '未配置按任务类型的契约'}
+                  >
+                    {typeContractSummary(agent.typeContracts)}
+                  </dd>
                 </div>
                 <div className="flex justify-between gap-2">
                   <dt className="text-neutral-400">System Prompt</dt>
@@ -434,72 +417,26 @@ export function AgentPanel({
           <form
             method="dialog"
             className="flex flex-col gap-3"
-            onSubmit={async (event) => {
-              event.preventDefault()
-              if (editing) {
+            onSubmit={async () => {
+              await singleFlight(async () => {
+                if (!editing) return
                 await onUpdate(editing.id, form)
                 setEditing(null)
-              }
+              })
             }}
           >
-            <input
-              aria-label="智能体名称"
-              placeholder="名称"
-              value={form.name}
-              onChange={(e) => set('name', e.target.value)}
-              required
-              className="h-11 rounded-xl bg-current/8 px-4 text-sm outline-none placeholder:opacity-50"
-            />
-            <SelectField
-              aria-label="CLI 类型"
-              value={form.cliType}
-              onChange={(e) => set('cliType', e.target.value)}
-            >
-              {CLI_TYPES.map((t) => (
-                <option key={t} value={t}>{t}</option>
-              ))}
-            </SelectField>
-            <input
-              aria-label="能力描述"
-              placeholder="能力描述"
-              value={form.description}
-              onChange={(e) => set('description', e.target.value)}
-              className="h-11 rounded-xl bg-current/8 px-4 text-sm outline-none placeholder:opacity-50"
-            />
-            <input
-              aria-label="能力标签"
-              placeholder='能力标签，如 ["RESEARCH","WRITING"]'
-              value={form.capabilities}
-              onChange={(e) => set('capabilities', e.target.value)}
-              className="h-11 rounded-xl bg-current/8 px-4 text-sm outline-none placeholder:opacity-50"
-            />
-            <input
-              aria-label="消息契约"
-              placeholder='消息契约 JSON'
-              value={form.messageContract}
-              onChange={(e) => set('messageContract', e.target.value)}
-              className="h-11 rounded-xl bg-current/8 px-4 text-sm outline-none placeholder:opacity-50"
-            />
-            <input
-              aria-label="默认工作目录"
-              placeholder="默认工作目录，如 /Users/xiaobin/.catpaw/desk_default_workspace"
-              value={form.workingDirectory}
-              onChange={(e) => set('workingDirectory', e.target.value)}
-              className="h-11 rounded-xl bg-current/8 px-4 font-mono text-xs outline-none placeholder:opacity-50"
-            />
-            <textarea
-              aria-label="System Prompt"
-              placeholder="System Prompt：定义该 agent 的角色与输出约束"
-              value={form.systemPrompt}
-              onChange={(e) => set('systemPrompt', e.target.value)}
-              rows={4}
-              className="rounded-xl bg-current/8 px-4 py-3 text-sm outline-none placeholder:opacity-50"
+            <AgentFields
+              form={form}
+              onChange={set}
+              capabilityTags={capabilityTags}
+              onAddCapabilityTag={onAddCapabilityTag}
+              busy={busy}
             />
             <GlassDialogFooter>
               <GlassDialogClose type="button">取消</GlassDialogClose>
-              <GlassDialogClose type="submit" variant="solid" disabled={busy}>
+              <SubmitDialogClose variant="solid" disabled={busy}>
                 保存
-              </GlassDialogClose>
+              </SubmitDialogClose>
             </GlassDialogFooter>
           </form>
         </GlassDialogContent>

@@ -27,6 +27,7 @@ describe('remaining task commands', () => {
       resultSchema: '{}',
       parentTaskId: null,
       actor: 'human',
+      followUp: '{"taskType":"REVIEW"}',
     }
     await api.createTask(body)
     const [url, init] = fetchMock.mock.calls[0]

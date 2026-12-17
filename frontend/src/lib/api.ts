@@ -6,11 +6,13 @@ import type {
   CliMessage,
   CliProtocol,
   CliStatus,
+  ContractInfo,
   DiscoveredAgent,
   Lineage,
   Subscription,
   Task,
   TaskResult,
+  TaskSummary,
 } from '@/types'
 
 const BASE = '/api'
@@ -42,7 +44,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   health: () => request<{ status: string }>('/health'),
 
-  listTasks: () => request<Task[]>('/tasks'),
+  listTasks: () => request<TaskSummary[]>('/tasks'),
   getTask: (id: string) => request<Task>(`/tasks/${id}`),
   createTask: (body: {
     title: string
@@ -51,6 +53,7 @@ export const api = {
     resultSchema: string
     parentTaskId: string | null
     actor: string
+    followUp: string | null
   }) =>
     request<Task>('/tasks', { method: 'POST', body: JSON.stringify(body) }),
   claim: (id: string, agentId: string) =>
@@ -75,6 +78,15 @@ export const api = {
     }),
   results: (id: string) => request<TaskResult[]>(`/tasks/${id}/results`),
   lineage: (id: string) => request<Lineage>(`/tasks/${id}/lineage`),
+  contract: (id: string) => request<ContractInfo>(`/tasks/${id}/contract`),
+  bindSession: (
+    id: string,
+    body: { agentId: string; token: string; sessionId: string | null; conversationId: string },
+  ) =>
+    request<Task>(`/tasks/${id}/session`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   audit: (id: string) => request<AuditLog[]>(`/tasks/${id}/audit`),
   ask: (id: string, agentId: string, token: string, question: string) =>
     request<void>(`/tasks/${id}/ask`, {
@@ -91,6 +103,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ reason, operator }),
     }),
+  deleteTask: async (id: string, operator = 'human') => {
+    await request<void>(`/tasks/${id}?operator=${encodeURIComponent(operator)}`, { method: 'DELETE' })
+    return true
+  },
+  deleteTasks: async (ids: string[], operator = 'human') =>
+    (
+      await request<{ removed: number }>('/tasks/batch-delete', {
+        method: 'POST',
+        body: JSON.stringify({ taskIds: ids, operator }),
+      })
+    ).removed,
 
   listAgents: () => request<Agent[]>('/agents'),
   discoverAgents: () => request<DiscoveredAgent[]>('/agents/discover'),
@@ -102,6 +125,7 @@ export const api = {
     description: string
     capabilities: string
     messageContract: string
+    typeContracts?: string
     systemPrompt: string
     workingDirectory: string
   }) => request<void>(`/agents/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
@@ -111,9 +135,16 @@ export const api = {
     description: string
     capabilities: string
     messageContract: string
+    typeContracts?: string
     systemPrompt: string
     workingDirectory: string
   }) => request<Agent>('/agents/register', { method: 'POST', body: JSON.stringify(body) }),
+  capabilityTags: () => request<string[]>('/capability-tags'),
+  addCapabilityTag: async (name: string) =>
+    (await request<{ name: string }>('/capability-tags', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    })).name,
   cloneAgent: (id: string, name?: string) =>
     request<Agent>(`/agents/${id}/clone`, {
       method: 'POST',

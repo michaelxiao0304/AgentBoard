@@ -17,10 +17,10 @@ export const agentStatusMeta: Record<
   AgentStatus,
   { label: string; dot: string }
 > = {
-  DISCOVERED: { label: '已发现', dot: 'bg-slate-400' },
+  DISCOVERED: { label: '已发现', dot: 'bg-slate-300 dark:bg-slate-500' },
   ONLINE: { label: '在线', dot: 'bg-emerald-500' },
   BUSY: { label: '忙碌', dot: 'bg-amber-500' },
-  OFFLINE: { label: '离线', dot: 'bg-zinc-400' },
+  OFFLINE: { label: '离线', dot: 'bg-slate-700 dark:bg-slate-300' },
 }
 
 export function formatTime(value: string | null): string {
