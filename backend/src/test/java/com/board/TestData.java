@@ -14,7 +14,6 @@ public class TestData {
 
     private final TaskRepository taskRepository;
     private final AgentRepository agentRepository;
-
     public TestData(TaskRepository taskRepository, AgentRepository agentRepository) {
         this.taskRepository = taskRepository;
         this.agentRepository = agentRepository;

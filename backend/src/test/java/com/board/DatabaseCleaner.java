@@ -22,5 +22,6 @@ public class DatabaseCleaner {
         entityManager.createNativeQuery("UPDATE task SET parent_task_id = NULL").executeUpdate();
         entityManager.createNativeQuery("DELETE FROM task").executeUpdate();
         entityManager.createNativeQuery("DELETE FROM agent").executeUpdate();
+        entityManager.createNativeQuery("DELETE FROM capability_tag").executeUpdate();
     }
 }

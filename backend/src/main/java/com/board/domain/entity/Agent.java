@@ -27,6 +27,9 @@ public class Agent {
     @Column(name = "message_contract", columnDefinition = "TEXT")
     private String messageContract;
 
+    @Column(name = "type_contracts", columnDefinition = "TEXT")
+    private String typeContracts;
+
     @Column(name = "system_prompt", columnDefinition = "TEXT")
     private String systemPrompt;
 
@@ -117,6 +120,10 @@ public class Agent {
         return messageContract;
     }
 
+    public String getTypeContracts() {
+        return typeContracts;
+    }
+
     public String getSystemPrompt() {
         return systemPrompt;
     }
@@ -177,6 +184,11 @@ public class Agent {
     }
 
     public void updateProfile(String description, String capabilities, String messageContract) {
+        updateProfile(description, capabilities, messageContract, null);
+    }
+
+    public void updateProfile(String description, String capabilities, String messageContract,
+                              String typeContracts) {
         if (description != null) {
             this.description = description;
         }
@@ -186,6 +198,13 @@ public class Agent {
         if (messageContract != null) {
             this.messageContract = messageContract;
         }
+        if (typeContracts != null) {
+            this.typeContracts = typeContracts;
+        }
+    }
+
+    public void setTypeContracts(String typeContracts) {
+        this.typeContracts = typeContracts;
     }
 
     public void update(String name, String cliType, String description, String capabilities,
@@ -195,6 +214,13 @@ public class Agent {
 
     public void update(String name, String cliType, String description, String capabilities,
                        String messageContract, String systemPrompt, String workingDirectory) {
+        update(name, cliType, description, capabilities, messageContract, systemPrompt,
+                workingDirectory, null);
+    }
+
+    public void update(String name, String cliType, String description, String capabilities,
+                       String messageContract, String systemPrompt, String workingDirectory,
+                       String typeContracts) {
         if (name != null && !name.isBlank()) {
             this.name = name;
         }
@@ -215,6 +241,9 @@ public class Agent {
         }
         if (workingDirectory != null) {
             this.workingDirectory = workingDirectory;
+        }
+        if (typeContracts != null) {
+            this.typeContracts = typeContracts;
         }
     }
 }

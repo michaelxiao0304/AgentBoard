@@ -14,11 +14,14 @@ public class InterventionService {
 
     private final TaskRepository taskRepository;
     private final AuditService auditService;
+    private final AgentReleaseService agentReleaseService;
     private final Clock clock;
 
-    public InterventionService(TaskRepository taskRepository, AuditService auditService, Clock clock) {
+    public InterventionService(TaskRepository taskRepository, AuditService auditService,
+                               AgentReleaseService agentReleaseService, Clock clock) {
         this.taskRepository = taskRepository;
         this.auditService = auditService;
+        this.agentReleaseService = agentReleaseService;
         this.clock = clock;
     }
 
@@ -51,10 +54,12 @@ public class InterventionService {
             throw new DomainException("TASK_ALREADY_FINAL", "task already final: " + taskId);
         }
         Instant now = clock.instant();
+        String ownerAgentId = task.getOwnerAgentId();
         task.terminate(reason, now);
         task.clearLease();
         taskRepository.save(task);
-        auditService.record(taskId, task.getOwnerAgentId(), "TASK_TERMINATED", operator, reason);
+        agentReleaseService.releaseIfIdle(ownerAgentId);
+        auditService.record(taskId, ownerAgentId, "TASK_TERMINATED", operator, reason);
     }
 
     private Task find(String taskId) {

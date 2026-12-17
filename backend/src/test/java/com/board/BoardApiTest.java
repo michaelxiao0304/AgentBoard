@@ -14,6 +14,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -26,6 +28,8 @@ class BoardApiTest {
     MockMvc mvc;
     @Autowired
     TaskRepository taskRepository;
+    @Autowired
+    com.board.domain.service.AgentDiscoveryService discoveryService;
     @Autowired
     TestData data;
     @Autowired
@@ -41,6 +45,29 @@ class BoardApiTest {
         mvc.perform(get("/api/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));
+    }
+
+    @Test
+    void capabilityTagsEndpoints() throws Exception {
+        mvc.perform(post("/api/capability-tags")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"  security  \"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("SECURITY"));
+
+        mvc.perform(get("/api/capability-tags"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@ == 'SECURITY')]").exists());
+
+        mvc.perform(post("/api/capability-tags")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"SECURITY\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("SECURITY"));
+
+        mvc.perform(get("/api/capability-tags"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1));
     }
 
     @Test
@@ -60,6 +87,20 @@ class BoardApiTest {
         mvc.perform(get("/api/tasks/" + id))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(id));
+    }
+
+    @Test
+    void creatingTaskWithUnknownParentReturnsClientErrorInsteadOfServerError() throws Exception {
+        long before = taskRepository.count();
+
+        mvc.perform(post("/api/tasks")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"orphan\",\"taskType\":\"GENERIC\",\"actor\":\"human\","
+                                + "\"parentTaskId\":\"../../../../etc/passwd\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PARENT_TASK_NOT_FOUND"));
+
+        assertEquals(before, taskRepository.count(), "被拒绝的创建不得留下任务记录");
     }
 
     @Test
@@ -163,9 +204,24 @@ class BoardApiTest {
 
     @Test
     void discoverAndAdoptAndProtocolsEndpoints() throws Exception {
-        mvc.perform(get("/api/agents/discover"))
+        String discovered = mvc.perform(get("/api/agents/discover"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[?(@.command=='catdesk')].detected").value(true));
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(discovered.contains("\"command\":\"catdesk\""));
+        boolean catdeskOnPath = false;
+        for (String dir : discoveryService.searchDirectories()) {
+            java.nio.file.Path candidate = java.nio.file.Path.of(dir).resolve("catdesk");
+            if (java.nio.file.Files.isRegularFile(candidate) && java.nio.file.Files.isExecutable(candidate)) {
+                catdeskOnPath = true;
+            }
+        }
+        boolean catdeskDetected = false;
+        for (com.fasterxml.jackson.databind.JsonNode node : new com.fasterxml.jackson.databind.ObjectMapper().readTree(discovered)) {
+            if ("catdesk".equals(node.get("command").asText())) {
+                catdeskDetected = node.get("detected").asBoolean();
+            }
+        }
+        assertEquals(catdeskOnPath, catdeskDetected, "detected 必须与 PATH 中可执行文件的实际存在性一致");
         mvc.perform(post("/api/agents/adopt")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"command\":\"catdesk\"}"))

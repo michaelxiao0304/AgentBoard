@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.when;
 
 @SpringBootTest
@@ -57,10 +58,15 @@ class AgentDiscoveryTest {
     void discoverReturnsAllKnownWithDetectionFlag() {
         List<AgentDiscoveryService.DiscoveredAgent> found = discoveryService.discover();
         assertEquals(7, found.size());
-        assertTrue(found.stream().anyMatch(d -> d.command().equals("claude") && d.detected()));
-        assertTrue(found.stream().anyMatch(d -> d.command().equals("catdesk") && d.detected()));
-        assertTrue(found.stream().anyMatch(d -> d.command().equals("zcode") && !d.detected()));
-        assertTrue(found.stream().anyMatch(d -> d.version() != null));
+        for (AgentDiscoveryService.DiscoveredAgent item : found) {
+            assertEquals(existsOnPath(item.command()), item.detected(),
+                    "detected 必须与完整搜索范围内可执行文件的实际存在性一致: " + item.command());
+            if (item.detected()) {
+                assertNotNull(item.version(), "已探测到的 CLI 必须带版本号: " + item.command());
+                assertTrue(java.nio.file.Files.isExecutable(java.nio.file.Path.of(item.path())),
+                        "detected 的路径必须真实可执行: " + item.command());
+            }
+        }
     }
 
     @Test
@@ -108,19 +114,25 @@ class AgentDiscoveryTest {
     @Test
     void discoverPersistsCommandPathOnAdoptedAgent() {
         discoveryService.discover();
-        Agent catdesk = agentRepository.findByCliCommand("catdesk").orElseThrow();
-        assertNotNull(catdesk.getCliPath());
-        assertTrue(catdesk.getCliPath().endsWith("catdesk"));
+        AgentDiscoveryService.DiscoveredAgent detected = firstDetected();
+        assumeTrue(detected != null, "本机 PATH 中没有已安装的 CLI 智能体");
+        Agent agent = agentRepository.findByCliCommand(detected.command()).orElseThrow();
+        assertNotNull(agent.getCliPath());
+        assertTrue(agent.getCliPath().endsWith(detected.command()));
     }
 
     @Test
     void discoverBackfillsCommandPathForExistingAgent() {
-        agentService.adopt("catdesk", "CatDesk", "CATDESK", "d", "[]", "p");
-        assertNull(agentRepository.findByCliCommand("catdesk").orElseThrow().getCliPath());
+        AgentDiscoveryService.DiscoveredAgent detected = firstDetected();
+        assumeTrue(detected != null, "本机 PATH 中没有已安装的 CLI 智能体");
+        Agent registered = agentRepository.findByCliCommand(detected.command()).orElseThrow();
+        registered.setCliPath(null);
+        agentRepository.save(registered);
+        assertNull(agentRepository.findByCliCommand(detected.command()).orElseThrow().getCliPath());
         discoveryService.discover();
-        Agent catdesk = agentRepository.findByCliCommand("catdesk").orElseThrow();
-        assertNotNull(catdesk.getCliPath());
-        assertTrue(catdesk.getCliPath().endsWith("catdesk"));
+        Agent agent = agentRepository.findByCliCommand(detected.command()).orElseThrow();
+        assertNotNull(agent.getCliPath());
+        assertTrue(agent.getCliPath().endsWith(detected.command()));
     }
 
     @Test
@@ -137,20 +149,41 @@ class AgentDiscoveryTest {
     @Test
     void discoverPersistsDefaultWorkingDirectoryOnAdoptedAgent() {
         discoveryService.discover();
-        String home = System.getProperty("user.home");
-        Agent catdesk = agentRepository.findByCliCommand("catdesk").orElseThrow();
-        assertEquals(home + "/.catpaw/desk_default_workspace", catdesk.getWorkingDirectory());
-        Agent claude = agentRepository.findByCliCommand("claude").orElseThrow();
-        assertEquals(home, claude.getWorkingDirectory());
+        AgentDiscoveryService.DiscoveredAgent detected = firstDetected();
+        assumeTrue(detected != null, "本机 PATH 中没有已安装的 CLI 智能体");
+        Agent agent = agentRepository.findByCliCommand(detected.command()).orElseThrow();
+        assertEquals(discoveryService.known(detected.command()).orElseThrow().defaultWorkingDirectory(),
+                agent.getWorkingDirectory());
     }
 
     @Test
     void discoverBackfillsWorkingDirectoryForExistingAgent() {
-        agentService.adopt("catdesk", "CatDesk", "CATDESK", "d", "[]", "p");
-        assertNull(agentRepository.findByCliCommand("catdesk").orElseThrow().getWorkingDirectory());
+        AgentDiscoveryService.DiscoveredAgent detected = firstDetected();
+        assumeTrue(detected != null, "本机 PATH 中没有已安装的 CLI 智能体");
+        Agent registered = agentRepository.findByCliCommand(detected.command()).orElseThrow();
+        registered.setWorkingDirectory(null);
+        agentRepository.save(registered);
+        assertNull(agentRepository.findByCliCommand(detected.command()).orElseThrow().getWorkingDirectory());
         discoveryService.discover();
-        Agent catdesk = agentRepository.findByCliCommand("catdesk").orElseThrow();
-        assertEquals(System.getProperty("user.home") + "/.catpaw/desk_default_workspace",
-                catdesk.getWorkingDirectory());
+        Agent agent = agentRepository.findByCliCommand(detected.command()).orElseThrow();
+        assertEquals(discoveryService.known(detected.command()).orElseThrow().defaultWorkingDirectory(),
+                agent.getWorkingDirectory());
+    }
+
+    private AgentDiscoveryService.DiscoveredAgent firstDetected() {
+        return discoveryService.discover().stream()
+                .filter(AgentDiscoveryService.DiscoveredAgent::detected)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private boolean existsOnPath(String command) {
+        for (String dir : discoveryService.searchDirectories()) {
+            java.nio.file.Path candidate = java.nio.file.Path.of(dir).resolve(command);
+            if (java.nio.file.Files.isRegularFile(candidate) && java.nio.file.Files.isExecutable(candidate)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

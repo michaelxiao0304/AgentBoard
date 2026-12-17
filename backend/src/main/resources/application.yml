@@ -25,6 +25,16 @@ board:
     duration: 300s
     heartbeat-timeout: 60s
     sweep-interval-ms: 5000
+  agent:
+    heartbeat-timeout: 60s
+    sweep-interval-ms: 5000
+  worker:
+    auto-start: true
+    node-command: node
+    script: ../tools/agent-worker.mjs
+    base-url: http://localhost:8080
+    log-dir: ../.workbuddy/logs
+    poll-ms: 4000
   cli:
     protocols:
       catdesk:

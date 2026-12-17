@@ -1,10 +1,8 @@
 package com.board.domain.service;
 
 import com.board.domain.DomainException;
-import com.board.domain.entity.Agent;
 import com.board.domain.entity.Task;
 import com.board.domain.entity.TaskResult;
-import com.board.domain.enums.AgentStatus;
 import com.board.domain.enums.TaskStatus;
 import com.board.domain.repository.AgentRepository;
 import com.board.domain.repository.TaskRepository;
@@ -23,22 +21,32 @@ public class ResultService {
     private final AgentRepository agentRepository;
     private final TaskResultRepository resultRepository;
     private final ContractValidator contractValidator;
+    private final ContractResolver contractResolver;
     private final LineageService lineageService;
     private final AuditService auditService;
     private final IdGenerator idGenerator;
+    private final AgentReleaseService agentReleaseService;
+    private final TaskService taskService;
+    private final FollowUpCodec followUpCodec;
     private final Clock clock;
 
     public ResultService(TaskRepository taskRepository, AgentRepository agentRepository,
                          TaskResultRepository resultRepository, ContractValidator contractValidator,
+                         ContractResolver contractResolver,
                          LineageService lineageService, AuditService auditService,
-                         IdGenerator idGenerator, Clock clock) {
+                         IdGenerator idGenerator, AgentReleaseService agentReleaseService,
+                         TaskService taskService, FollowUpCodec followUpCodec, Clock clock) {
         this.taskRepository = taskRepository;
         this.agentRepository = agentRepository;
         this.resultRepository = resultRepository;
         this.contractValidator = contractValidator;
+        this.contractResolver = contractResolver;
         this.lineageService = lineageService;
         this.auditService = auditService;
         this.idGenerator = idGenerator;
+        this.agentReleaseService = agentReleaseService;
+        this.taskService = taskService;
+        this.followUpCodec = followUpCodec;
         this.clock = clock;
     }
 
@@ -53,7 +61,10 @@ public class ResultService {
             throw new DomainException("INVALID_LEASE", "invalid lease for task: " + taskId);
         }
 
-        List<String> violations = contractValidator.validate(task.getResultSchema(), payload);
+        String schema = contractResolver.resolve(task).schema();
+        List<String> violations = schema == null
+                ? contractValidator.validatePayloadOnly(payload)
+                : contractValidator.validate(schema, payload);
         boolean valid = violations.isEmpty();
 
         Instant now = clock.instant();
@@ -71,12 +82,29 @@ public class ResultService {
         }
         taskRepository.save(task);
 
-        Agent agent = agentRepository.findById(agentId).orElse(null);
-        if (agent != null) {
-            agent.goOnline(now);
-            agentRepository.save(agent);
+        if (valid) {
+            spawnFollowUp(task);
         }
+
+        agentReleaseService.releaseIfIdle(agentId);
         return result;
+    }
+
+    private void spawnFollowUp(Task task) {
+        FollowUpSpec spec = followUpCodec.parse(task.getFollowUp()).orElse(null);
+        if (spec == null) {
+            return;
+        }
+        boolean alreadySpawned = taskRepository.findByParentTaskId(task.getId()).stream()
+                .anyMatch(child -> child.getTaskType().equalsIgnoreCase(spec.taskType()));
+        if (alreadySpawned) {
+            return;
+        }
+        String title = spec.title() != null ? spec.title() : task.getTitle() + " · " + spec.taskType();
+        Task child = taskService.create(title, spec.taskType(), spec.payload(), null,
+                task.getId(), "system");
+        auditService.record(child.getId(), null, "FOLLOW_UP_SPAWNED", "system",
+                "from " + task.getId());
     }
 
     private void cascadeBlock(String taskId, Instant now, String reason) {

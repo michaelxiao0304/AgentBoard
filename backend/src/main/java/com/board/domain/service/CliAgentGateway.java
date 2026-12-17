@@ -8,8 +8,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,7 +29,9 @@ public class CliAgentGateway {
 
     public record CliStatus(String status, int messageCount, long duration, boolean idle) {}
 
-    public record CliMessage(String id, String role, String content, boolean finished) {}
+    public record CliMessage(String id, String role, String content, boolean finished,
+                             String reasoning, String toolName, String toolStatus, String toolResult,
+                             String customType, String customData) {}
 
     private static final long DEFAULT_TIMEOUT_SECONDS = 90;
 
@@ -46,7 +46,8 @@ public class CliAgentGateway {
 
     public CliAgentGateway(CliProtocolProperties properties, ObjectMapper objectMapper, CommandRunner runner) {
         this.properties = properties;
-        this.objectMapper = objectMapper;
+        this.objectMapper = objectMapper.copy()
+                .enable(com.fasterxml.jackson.core.JsonParser.Feature.ALLOW_UNQUOTED_CONTROL_CHARS);
         this.runner = runner;
     }
 
@@ -94,10 +95,40 @@ public class CliAgentGateway {
         JsonNode array = parseArray(output);
         List<CliMessage> result = new ArrayList<>();
         for (JsonNode node : array) {
-            result.add(new CliMessage(text(node, "id"), text(node, "role"),
-                    text(node, "content"), node.path("finished").asBoolean(false)));
+            JsonNode meta = node.path("meta");
+            result.add(new CliMessage(text(node, "id"), text(node, "role"), text(node, "content"),
+                    node.path("finished").asBoolean(false),
+                    reasoningText(node), text(node, "toolName"), text(node, "status"),
+                    text(node, "toolResult"),
+                    meta.path("customType").asText(null),
+                    meta.path("data").isMissingNode() ? null : meta.path("data").toString()));
         }
         return result;
+    }
+
+    private String reasoningText(JsonNode node) {
+        JsonNode reasoning = node.get("reasoning");
+        if (reasoning == null || reasoning.isNull()) {
+            return null;
+        }
+        if (reasoning.isObject()) {
+            JsonNode inner = reasoning.path("content");
+            return inner.isTextual() ? inner.asText() : reasoning.toString();
+        }
+        String raw = reasoning.asText();
+        if (raw.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode parsed = objectMapper.readTree(raw);
+            JsonNode inner = parsed.path("content");
+            if (inner.isTextual()) {
+                return inner.asText();
+            }
+        } catch (Exception ignored) {
+            // reasoning is plain text
+        }
+        return raw;
     }
 
     public String usage(String cliCommand) {
@@ -199,30 +230,39 @@ public class CliAgentGateway {
     }
 
     private static CommandResult runProcess(List<String> argv, long timeoutSeconds) {
+        java.nio.file.Path out = null;
+        java.nio.file.Path err = null;
         try {
+            out = java.nio.file.Files.createTempFile("cli-out-", ".log");
+            err = java.nio.file.Files.createTempFile("cli-err-", ".log");
             ProcessBuilder builder = new ProcessBuilder(argv);
-            builder.redirectErrorStream(false);
+            builder.redirectOutput(out.toFile());
+            builder.redirectError(err.toFile());
             Process process = builder.start();
-            String stdout = readAll(process.getInputStream());
-            String stderr = readAll(process.getErrorStream());
             if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
                 process.destroyForcibly();
-                return new CommandResult(-1, stdout, "cli timeout");
+                return new CommandResult(-1, readFile(out), "cli timeout");
             }
-            return new CommandResult(process.exitValue(), stdout, stderr);
+            return new CommandResult(process.exitValue(), readFile(out), readFile(err));
         } catch (Exception e) {
             return new CommandResult(-1, "", e.getMessage() == null ? e.toString() : e.getMessage());
+        } finally {
+            deleteQuietly(out);
+            deleteQuietly(err);
         }
     }
 
-    private static String readAll(java.io.InputStream stream) throws java.io.IOException {
-        StringBuilder out = new StringBuilder();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                out.append(line).append('\n');
-            }
+    private static String readFile(java.nio.file.Path path) throws java.io.IOException {
+        return path == null ? "" : java.nio.file.Files.readString(path, StandardCharsets.UTF_8);
+    }
+
+    private static void deleteQuietly(java.nio.file.Path path) {
+        if (path == null) {
+            return;
         }
-        return out.toString();
+        try {
+            java.nio.file.Files.deleteIfExists(path);
+        } catch (Exception ignored) {
+        }
     }
 }

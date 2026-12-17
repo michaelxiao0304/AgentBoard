@@ -28,17 +28,20 @@ public class ClaimService {
     private final AuditService auditService;
     private final IdGenerator idGenerator;
     private final LeaseProperties leaseProperties;
+    private final AgentReleaseService agentReleaseService;
     private final Clock clock;
 
     public ClaimService(TaskRepository taskRepository, AgentRepository agentRepository,
                         TaskResultRepository taskResultRepository, AuditService auditService,
-                        IdGenerator idGenerator, LeaseProperties leaseProperties, Clock clock) {
+                        IdGenerator idGenerator, LeaseProperties leaseProperties,
+                        AgentReleaseService agentReleaseService, Clock clock) {
         this.taskRepository = taskRepository;
         this.agentRepository = agentRepository;
         this.taskResultRepository = taskResultRepository;
         this.auditService = auditService;
         this.idGenerator = idGenerator;
         this.leaseProperties = leaseProperties;
+        this.agentReleaseService = agentReleaseService;
         this.clock = clock;
     }
 
@@ -129,12 +132,6 @@ public class ClaimService {
     }
 
     private void releaseOwner(String agentId, Instant now) {
-        if (agentId == null) {
-            return;
-        }
-        agentRepository.findById(agentId).ifPresent(agent -> {
-            agent.goOnline(now);
-            agentRepository.save(agent);
-        });
+        agentReleaseService.releaseIfIdle(agentId);
     }
 }

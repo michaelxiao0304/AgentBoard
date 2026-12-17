@@ -24,6 +24,9 @@ public class Task {
     @Column(name = "result_schema", columnDefinition = "TEXT")
     private String resultSchema;
 
+    @Column(name = "follow_up", columnDefinition = "TEXT")
+    private String followUp;
+
     @Column(name = "parent_task_id", length = 64)
     private String parentTaskId;
 
@@ -42,6 +45,12 @@ public class Task {
 
     @Column(name = "heartbeat_at")
     private Instant heartbeatAt;
+
+    @Column(name = "session_id", length = 128)
+    private String sessionId;
+
+    @Column(name = "conversation_id", length = 128)
+    private String conversationId;
 
     @Column(columnDefinition = "TEXT")
     private String question;
@@ -95,6 +104,14 @@ public class Task {
         return resultSchema;
     }
 
+    public String getFollowUp() {
+        return followUp;
+    }
+
+    public void setFollowUp(String followUp) {
+        this.followUp = followUp;
+    }
+
     public String getParentTaskId() {
         return parentTaskId;
     }
@@ -125,6 +142,14 @@ public class Task {
 
     public Instant getHeartbeatAt() {
         return heartbeatAt;
+    }
+
+    public String getSessionId() {
+        return sessionId;
+    }
+
+    public String getConversationId() {
+        return conversationId;
     }
 
     public String getQuestion() {
@@ -186,6 +211,14 @@ public class Task {
         this.claimToken = null;
         this.leaseExpiresAt = null;
         this.heartbeatAt = null;
+        this.sessionId = null;
+        this.conversationId = null;
+        this.updatedAt = now;
+    }
+
+    public void bindSession(String sessionId, String conversationId, Instant now) {
+        this.sessionId = sessionId;
+        this.conversationId = conversationId;
         this.updatedAt = now;
     }
 

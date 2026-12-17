@@ -68,14 +68,17 @@ class AgentLifecycleTest {
     }
 
     @Test
-    void updateContractGuard() {
+    void updateAppliesProfileFields() {
         Agent agent = agentService.register("pa", "CLAUDE_CODE", "old", "[]", "{}");
-        agentService.updateContract(agent.getId(), "new desc", "[\"analysis\"]", "{\"fmt\":\"json\"}");
+        agentService.update(agent.getId(), "pa", "CLAUDE_CODE", "new desc",
+                "[\"analysis\"]", "{\"fmt\":\"json\"}", "sys", "/tmp");
 
         Agent updated = agentRepository.findById(agent.getId()).orElseThrow();
         assertEquals("new desc", updated.getDescription());
         assertEquals("[\"analysis\"]", updated.getCapabilities());
         assertEquals("{\"fmt\":\"json\"}", updated.getMessageContract());
+        assertEquals("sys", updated.getSystemPrompt());
+        assertEquals("/tmp", updated.getWorkingDirectory());
     }
 
     @Test

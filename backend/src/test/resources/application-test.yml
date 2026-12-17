@@ -17,6 +17,11 @@ board:
     duration: 300s
     heartbeat-timeout: 60s
     sweep-interval-ms: 9999999
+  agent:
+    heartbeat-timeout: 60s
+    sweep-interval-ms: 9999999
+  worker:
+    auto-start: false
   channel:
     wecom:
       token: "test-wecom-token"

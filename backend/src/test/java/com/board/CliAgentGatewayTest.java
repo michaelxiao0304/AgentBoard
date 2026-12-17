@@ -130,4 +130,40 @@ class CliAgentGatewayTest {
         assertEquals("user", messages.get(0).role());
         assertEquals("assistant", messages.get(1).role());
     }
+
+    @Test
+    void messagesExposeReasoningToolAndCustomRecords() {
+        String out = "[{\"id\":\"a\",\"role\":\"assistant\",\"finished\":true,"
+                + "\"reasoning\":\"{\\\"content\\\":\\\"thinking hard\\\"}\"},"
+                + "{\"id\":\"b\",\"role\":\"tool\",\"toolName\":\"read_file\",\"status\":\"error\","
+                + "\"toolResult\":\"File does not exist\",\"finished\":true},"
+                + "{\"id\":\"c\",\"role\":\"assistant\",\"content\":\"\","
+                + "\"meta\":{\"customType\":\"agent_duration\",\"data\":{\"durationMs\":28000}}}]";
+        gateway = gatewayReturning(out);
+
+        List<CliAgentGateway.CliMessage> messages = gateway.messages(catdesk, "c1");
+
+        assertEquals("thinking hard", messages.get(0).reasoning());
+        assertNull(messages.get(0).content());
+        assertEquals("read_file", messages.get(1).toolName());
+        assertEquals("error", messages.get(1).toolStatus());
+        assertEquals("File does not exist", messages.get(1).toolResult());
+        assertEquals("agent_duration", messages.get(2).customType());
+        assertEquals("{\"durationMs\":28000}", messages.get(2).customData());
+    }
+
+    @Test
+    void messagesKeepPlainTextReasoning() {
+        gateway = gatewayReturning("[{\"id\":\"a\",\"role\":\"assistant\",\"reasoning\":\"plain thought\"}]");
+
+        assertEquals("plain thought", gateway.messages(catdesk, "c1").get(0).reasoning());
+    }
+
+    @Test
+    void messagesReadObjectFormReasoning() {
+        gateway = gatewayReturning("[{\"id\":\"a\",\"role\":\"assistant\","
+                + "\"reasoning\":{\"content\":\"thinking hard\"}}]");
+
+        assertEquals("thinking hard", gateway.messages(catdesk, "c1").get(0).reasoning());
+    }
 }

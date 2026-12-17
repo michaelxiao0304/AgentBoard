@@ -4,7 +4,9 @@ import com.board.domain.DomainException;
 import com.board.domain.entity.Agent;
 import com.board.domain.enums.AgentStatus;
 import com.board.domain.repository.AgentRepository;
+import com.board.infrastructure.config.AgentHeartbeatProperties;
 import com.board.infrastructure.config.IdGenerator;
+import com.board.infrastructure.worker.WorkerProcessManager;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
@@ -14,16 +16,27 @@ import java.util.List;
 @Service
 public class AgentService {
 
+    public static final String DEFAULT_MESSAGE_CONTRACT =
+            "{\"type\":\"object\",\"required\":[\"summary\"],\"properties\":{\"summary\":{\"type\":\"string\"}}}";
+
     private final AgentRepository agentRepository;
     private final AuditService auditService;
     private final IdGenerator idGenerator;
+    private final TypeContractCodec typeContractCodec;
+    private final AgentHeartbeatProperties agentHeartbeatProperties;
+    private final WorkerProcessManager workerProcessManager;
     private final Clock clock;
 
     public AgentService(AgentRepository agentRepository, AuditService auditService,
-                        IdGenerator idGenerator, Clock clock) {
+                        IdGenerator idGenerator, TypeContractCodec typeContractCodec,
+                        AgentHeartbeatProperties agentHeartbeatProperties,
+                        WorkerProcessManager workerProcessManager, Clock clock) {
         this.agentRepository = agentRepository;
         this.auditService = auditService;
         this.idGenerator = idGenerator;
+        this.typeContractCodec = typeContractCodec;
+        this.agentHeartbeatProperties = agentHeartbeatProperties;
+        this.workerProcessManager = workerProcessManager;
         this.clock = clock;
     }
 
@@ -54,10 +67,20 @@ public class AgentService {
                           String capabilities, String messageContract,
                           String systemPrompt, String cliCommand, String cliPath,
                           String workingDirectory) {
+        return register(name, cliType, description, capabilities, messageContract,
+                systemPrompt, cliCommand, cliPath, workingDirectory, null);
+    }
+
+    @Transactional
+    public Agent register(String name, String cliType, String description,
+                          String capabilities, String messageContract,
+                          String systemPrompt, String cliCommand, String cliPath,
+                          String workingDirectory, String typeContracts) {
         Instant now = clock.instant();
         Agent agent = new Agent(idGenerator.next(), name, cliType, description,
                 capabilities, messageContract, systemPrompt, cliCommand, cliPath,
                 workingDirectory, AgentStatus.DISCOVERED, now);
+        agent.setTypeContracts(typeContractCodec.normalize(typeContracts));
         agentRepository.save(agent);
         auditService.record(null, agent.getId(), "AGENT_REGISTERED", name, cliType);
         return agent;
@@ -83,7 +106,7 @@ public class AgentService {
         if (existing != null) {
             return existing;
         }
-        return register(name, cliType, description, capabilities, "{}",
+        return register(name, cliType, description, capabilities, DEFAULT_MESSAGE_CONTRACT,
                 systemPrompt, command, cliPath, workingDirectory);
     }
 
@@ -123,6 +146,7 @@ public class AgentService {
                 null, null, source.getMessageContract(),
                 null, source.getCliCommand(), source.getCliPath(),
                 source.getWorkingDirectory(), AgentStatus.DISCOVERED, now);
+        copy.setTypeContracts(source.getTypeContracts());
         agentRepository.save(copy);
         auditService.record(null, copy.getId(), "AGENT_CLONED", source.getId(), copyName);
         return copy;
@@ -132,11 +156,13 @@ public class AgentService {
     public void goOnline(String agentId) {
         Agent agent = find(agentId);
         if (agent.getStatus() == AgentStatus.ONLINE || agent.getStatus() == AgentStatus.BUSY) {
+            workerProcessManager.start(agentId, agent.getName());
             return;
         }
         agent.goOnline(clock.instant());
         agentRepository.save(agent);
         auditService.record(null, agentId, "AGENT_ONLINE", agentId, null);
+        workerProcessManager.start(agentId, agent.getName());
     }
 
     @Transactional
@@ -145,6 +171,7 @@ public class AgentService {
         agent.goOffline(clock.instant());
         agentRepository.save(agent);
         auditService.record(null, agentId, "AGENT_OFFLINE", agentId, null);
+        workerProcessManager.stop(agentId);
     }
 
     @Transactional
@@ -155,21 +182,49 @@ public class AgentService {
     }
 
     @Transactional
-    public void update(String agentId, String name, String cliType, String description,
-                       String capabilities, String messageContract, String systemPrompt,
-                       String workingDirectory) {
-        Agent agent = find(agentId);
-        agent.update(name, cliType, description, capabilities, messageContract, systemPrompt, workingDirectory);
-        agentRepository.save(agent);
+    public List<Agent> resumeActive() {
+        List<Agent> active = agentRepository.findByStatusIn(
+                List.of(AgentStatus.ONLINE, AgentStatus.BUSY));
+        Instant now = clock.instant();
+        for (Agent agent : active) {
+            agent.heartbeat(now);
+            agentRepository.save(agent);
+        }
+        return active;
     }
 
     @Transactional
-    public void updateContract(String agentId, String description, String capabilities,
-                               String messageContract) {
+    public int sweepStale() {
+        Instant cutoff = clock.instant().minus(agentHeartbeatProperties.getHeartbeatTimeout());
+        List<Agent> stale = agentRepository.findStale(
+                List.of(AgentStatus.ONLINE, AgentStatus.BUSY), cutoff);
+        Instant now = clock.instant();
+        for (Agent agent : stale) {
+            agent.goOffline(now);
+            agentRepository.save(agent);
+            auditService.record(null, agent.getId(), "AGENT_HEARTBEAT_TIMEOUT", "system",
+                    "lastSeenAt=" + agent.getLastSeenAt());
+        }
+        return stale.size();
+    }
+
+    @Transactional
+    public void update(String agentId, String name, String cliType, String description,
+                       String capabilities, String messageContract, String systemPrompt,
+                       String workingDirectory) {
+        update(agentId, name, cliType, description, capabilities, messageContract,
+                systemPrompt, workingDirectory, null);
+    }
+
+    @Transactional
+    public void update(String agentId, String name, String cliType, String description,
+                       String capabilities, String messageContract, String systemPrompt,
+                       String workingDirectory, String typeContracts) {
         Agent agent = find(agentId);
-        agent.updateProfile(description, capabilities, messageContract);
+        agent.update(name, cliType, description, capabilities, messageContract, systemPrompt,
+                workingDirectory, typeContractCodec.normalize(typeContracts));
         agentRepository.save(agent);
-        auditService.record(null, agentId, "AGENT_CONTRACT_UPDATED", agentId, null);
+        auditService.record(null, agentId, "AGENT_UPDATED", agentId, null);
     }
 
     @Transactional

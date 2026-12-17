@@ -32,4 +32,13 @@ public class ContractValidator {
             return List.of("invalid schema or payload: " + e.getMessage());
         }
     }
+
+    public List<String> validatePayloadOnly(String payloadJson) {
+        try {
+            objectMapper.readTree(payloadJson);
+            return List.of();
+        } catch (Exception e) {
+            return List.of("invalid payload: " + e.getMessage());
+        }
+    }
 }

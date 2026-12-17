@@ -1,13 +1,9 @@
 package com.board.domain.service;
 
 import com.board.domain.DomainException;
-import com.board.domain.entity.Task;
 import com.board.domain.repository.TaskRepository;
 import org.springframework.stereotype.Service;
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 @Service
 public class LineageService {
@@ -18,6 +14,15 @@ public class LineageService {
         this.taskRepository = taskRepository;
     }
 
+    public void assertParentExists(String parentTaskId) {
+        if (parentTaskId == null) {
+            return;
+        }
+        if (!taskRepository.existsById(parentTaskId)) {
+            throw new DomainException("PARENT_TASK_NOT_FOUND", "parent task not found: " + parentTaskId);
+        }
+    }
+
     public void assertNoCycle(String taskId, String parentTaskId) {
         if (parentTaskId == null) {
             return;
@@ -25,46 +30,27 @@ public class LineageService {
         if (parentTaskId.equals(taskId)) {
             throw new DomainException("CYCLE_DETECTED", "self-referential task: " + taskId);
         }
-        Set<String> visited = new HashSet<>();
-        String cursor = parentTaskId;
-        while (cursor != null) {
-            if (!visited.add(cursor)) {
-                throw new DomainException("CYCLE_DETECTED", "cycle in lineage at: " + cursor);
-            }
-            if (cursor.equals(taskId)) {
-                throw new DomainException("CYCLE_DETECTED", "cycle detected for task: " + taskId);
-            }
-            Task parent = taskRepository.findById(cursor).orElse(null);
-            cursor = parent == null ? null : parent.getParentTaskId();
+        if (taskRepository.countAncestorMatches(parentTaskId, taskId) > 0) {
+            throw new DomainException("CYCLE_DETECTED", "cycle detected for task: " + taskId);
         }
     }
 
     public List<String> ancestors(String taskId) {
-        List<String> chain = new ArrayList<>();
-        Set<String> visited = new HashSet<>();
-        Task task = taskRepository.findById(taskId).orElse(null);
-        String cursor = task == null ? null : task.getParentTaskId();
-        while (cursor != null && visited.add(cursor)) {
-            chain.add(cursor);
-            Task parent = taskRepository.findById(cursor).orElse(null);
-            cursor = parent == null ? null : parent.getParentTaskId();
-        }
-        return chain;
+        return taskRepository.findAncestorIds(taskId);
     }
 
     public List<String> descendants(String taskId) {
-        List<String> chain = new ArrayList<>();
-        Set<String> visited = new HashSet<>();
-        collectDescendants(taskId, chain, visited);
-        return chain;
+        return taskRepository.findDescendantIds(taskId);
     }
 
-    private void collectDescendants(String taskId, List<String> chain, Set<String> visited) {
-        for (Task child : taskRepository.findByParentTaskId(taskId)) {
-            if (visited.add(child.getId())) {
-                chain.add(child.getId());
-                collectDescendants(child.getId(), chain, visited);
-            }
+    public List<com.board.api.TaskSummary> summaries(List<String> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
         }
+        java.util.Map<String, com.board.api.TaskSummary> byId = new java.util.HashMap<>();
+        for (com.board.api.TaskSummary summary : taskRepository.findSummariesByIdIn(ids)) {
+            byId.put(summary.id(), summary);
+        }
+        return ids.stream().map(byId::get).filter(java.util.Objects::nonNull).toList();
     }
 }
