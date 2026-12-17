@@ -12,3 +12,4 @@ frontend/coverage/
 frontend/*.tsbuildinfo
 
 .workbuddy/
+frontend/e2e/fuzz/artifacts/
